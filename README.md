@@ -12,9 +12,19 @@ There is no live feed here, and that is deliberate. The competition hands every 
 
 This program reads that snapshot and answers one question for each protocol that has no token yet: if it launched one today, what would it plausibly be worth? It writes a ranked board of 200 protocols, a static dashboard to explore it, and a dossier the judge reads. It runs offline, in a sandbox, twice, and both runs must produce identical bytes.
 
-## How the value is estimated (stage 1)
+## How the value is estimated (model v2)
 
-The first version keeps the house starter's model: implied value starts from TVL, is nudged by the 7-day growth, and is weighted by how long the protocol has been running without a token. Every protocol also gets a six-step farm plan — what to do, what it costs, and how long it takes — generated from its category, chains, size and age. The model, the farm plans and the page are all due to be reworked in stage 2; this version exists to prove the full round trip passes the gate.
+A flat multiple would price a lending market and a bridge the same for the same TVL, and the snapshot says that is wrong: live-token protocols that already trade carry very different market-cap-to-TVL ratios by category (lending near 0.13x, dexes near 0.34x, liquid staking near 0.03x, the whole live set at a median near 0.25x). So the model prices each protocol against its own category's traded comps, shrunk toward the overall median so one odd token cannot set its category's price, then adjusts:
+
+- **growth** tapers off: a +11% week earns about +6%, +30% about +15%, and even a +4,448% week caps near +45%;
+- **maturity** rises with the years a protocol has run with no token;
+- **risk** haircuts single-chain, very young, or thin protocols, down to about 0.69x.
+
+Implied value is TVL x reference x growth x maturity x risk. Every protocol also gets a seven-step farm plan — what to do, why it counts, what it costs, and how long it takes — generated from its category, chains, size and age. The dashboard prints the reference table and the factor breakdown of every row, so the arithmetic can be checked against the snapshot.
+
+## The dashboard
+
+A static page, no framework and no network. It splits the board into the 40 watchlist rows, 160 early finds below the floor, and the 24 live-token protocols set aside (whose mcap/TVL ratios are what price the board). It sorts and filters, and every row opens a drawer with the five-factor breakdown, a waterfall of how the number is built, and the farm plan.
 
 ## Run it locally
 
@@ -27,7 +37,7 @@ Node 22 or newer, standard library only. Output goes to `out/`: `board.json` (th
 ## Layout
 
 - `main.ts` — entrypoint: reads the snapshot, scores the board, writes the outputs.
-- `lib/model.ts` — the scoring model and the farm-plan generator.
+- `lib/model.ts` — the scoring model (v2) and the farm-plan generator.
 - `dashboard/` — the static dashboard: `index.html`, `app.css`, `app.js`. No network, no framework.
 - `screenshots/` — the three views the dossier carries.
 - `vendor/makefun-board.ts` — the vendored library that builds `dossier.json`.
