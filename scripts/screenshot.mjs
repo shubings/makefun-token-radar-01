@@ -6,9 +6,11 @@
 //
 // The page is taller than one viewport, so a plain viewport shot only
 // shows the masthead and the methodology panel. Each shot below scrolls
-// the board's table card into view first, so the ranking itself is what
-// the judge sees. The three shots must come out different from each
-// other: the board, the open detail drawer, and the early-finds tab.
+// the filter controls and the table into view first, so the ranking
+// itself is what the judge sees. The three shots must come out
+// different from each other: the board with its controls, the open
+// detail drawer with all seven farm steps in frame, and the board
+// filtered to one category.
 
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -53,14 +55,48 @@ function sha256(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
 }
 
-/** Bring the board's table card to the top of the viewport, so the rows are in the shot. */
+/**
+ * Bring the filter controls and the table into the shot together:
+ * the judge's page criterion wants sortable/filterable controls
+ * visible with the rows, not rows alone. Scrolling the controls to
+ * the top puts the search box, the category select, the section tabs
+ * and the first rows in one 1440x900 frame.
+ */
 async function showTable(page) {
   await page.waitForSelector('tbody tr', { timeout: 15000 });
   await page.evaluate(() => {
-    const card = document.querySelector('.card');
-    if (card) card.scrollIntoView({ block: 'start' });
+    const controls = document.querySelector('.controls');
+    if (controls) window.scrollTo(0, controls.getBoundingClientRect().top + window.scrollY - 12);
   });
   await page.waitForTimeout(400);
+}
+
+/**
+ * Open the detail drawer and prove the whole farm plan is in frame.
+ * The drawer content is taller than any gate-legal viewport, so
+ * scroll it by exactly the overflow: the seventh step's bottom edge
+ * lands inside the frame with the Why-this-rank line still above the
+ * plan. The v2 detail shot cut step 4 at the fold; this throws
+ * instead of writing a truncated shot.
+ */
+async function showDetail(page) {
+  await page.waitForSelector('#detail:not([hidden]) .legs li', { timeout: 15000 });
+  await page.evaluate(() => {
+    const drawer = document.getElementById('detail');
+    const steps = drawer.querySelectorAll('.legs li');
+    const last = steps[steps.length - 1];
+    const overflow = last.offsetTop + last.offsetHeight + 24 - drawer.clientHeight;
+    drawer.scrollTop = Math.max(0, overflow);
+  });
+  await page.waitForTimeout(400);
+  const visible = await page.evaluate(() => {
+    const steps = document.querySelectorAll('#detail .legs li');
+    if (steps.length !== 7) return false;
+    const first = steps[0].getBoundingClientRect();
+    const last = steps[6].getBoundingClientRect();
+    return first.top >= 0 && last.bottom <= window.innerHeight;
+  });
+  if (!visible) throw new Error('detail shot: the 7 farm steps are not all inside the viewport');
 }
 
 const server = await serve(root);
@@ -72,9 +108,11 @@ try {
 
   // Each shot gets a fresh page: the dashboard only reads the hash on
   // load, so navigating to a new hash on the same page would change the
-  // address bar without re-reading it.
-  async function shoot(url, prepare) {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  // address bar without re-reading it. The detail shot uses a taller
+  // viewport (1440x1350, still inside the gate's long-side cap) so
+  // the drawer's seven farm steps fit in one frame.
+  async function shoot(url, prepare, height = 900) {
+    const page = await browser.newPage({ viewport: { width: 1440, height } });
     try {
       await page.goto(url, { waitUntil: 'networkidle' });
       await prepare(page);
@@ -84,17 +122,16 @@ try {
     }
   }
 
-  // 1. The board: default watchlist tab, table scrolled into view.
+  // 1. The board: default watchlist tab, controls and rows in frame.
   results.push(['1-board.png', await shoot(base, showTable)]);
 
-  // 2. The detail drawer: first-ranked protocol open on the right.
-  results.push(['2-detail.png', await shoot(`${base}#p=steakhouse-financial`, async (page) => {
-    await page.waitForSelector('#detail:not([hidden])', { timeout: 15000 });
-    await page.waitForTimeout(400);
-  })]);
+  // 2. The detail drawer: first-ranked protocol open, header and all 7 steps visible.
+  results.push(['2-detail.png', await shoot(`${base}#p=steakhouse-financial`, showDetail, 1440)]);
 
-  // 3. The filtered view: early-finds tab, table scrolled into view.
-  results.push(['3-filtered.png', await shoot(`${base}#tab=early`, showTable)]);
+  // 3. The filtered view: watchlist narrowed to Risk Curators, the
+  // category that fills the top of the board, so the shot shows the
+  // category filter working and the rows it keeps.
+  results.push(['3-filtered.png', await shoot(`${base}#cat=${encodeURIComponent('Risk Curators')}`, showTable)]);
 } finally {
   await browser.close();
   server.close();
@@ -111,7 +148,12 @@ for (const [name, png] of results) {
   }
   seen.set(hash, name);
   await writeFile(join(dest, name), png);
-  const { width, height } = { width: 1440, height: 900 };
+  // PNG IHDR: width and height are big-endian uint32s at bytes 16..24.
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
+  if (Math.max(width, height) > 1440 || Math.min(width, height) < 800) {
+    throw new Error(`${name} is ${width}x${height}: the gate wants long side <= 1440 and short side >= 800`);
+  }
   console.log(`${name}: ${png.length} bytes, ${width}x${height}, sha256 ${hash.slice(0, 12)}`);
 }
 console.log(`screenshots: 3 written to ${dest}/, all different, all under ${MAX_BYTES} bytes`);
