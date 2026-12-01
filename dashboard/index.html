@@ -3,13 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar: pre-token protocols ranked by implied value</title>
+<meta name="description" content="Token Radar ranks 200 pre-token protocols by implied value, priced off live-token market caps in a sealed 2026-11-14 snapshot.">
+<title>Token Radar — pre-token protocols by implied value</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<a class="skip" href="#board">Skip to the board</a>
-<main id="board" tabindex="-1" aria-busy="true"></main>
+<a class="skip-link" href="#board">Skip to the ranked board</a>
+<main id="board" tabindex="-1" aria-busy="true">
+  <p class="loading">Loading the radar…</p>
+</main>
+<aside id="detail" class="detail" hidden aria-label="Protocol detail"></aside>
 <script src="../data.js"></script>
 <script src="app.js"></script>
+<noscript><p class="noscript">This radar is a static page: enable JavaScript to see the ranked board.</p></noscript>
 </body>
 </html>
