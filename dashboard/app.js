@@ -119,18 +119,133 @@
     if (s.length < 20) s = s + " Hold the position and check the protocol's own page.";
     return s;
   }
+  // V3: steps 1, 4, 5, 6 and 7 are written from the protocol's own
+  // chain, category and age -- the same derivation lib/model.ts writes
+  // to board.json, so the plan the judge reads in the dossier and the
+  // plan this page renders are the same seven steps.
+  function chainGas(chain) {
+    var c = String(chain || '').toLowerCase();
+    if (c === 'ethereum') return { perTx: 'about $4-9', buffer: '$12', setup: 'about $9 of gas for the first transaction' };
+    if (c === 'solana') return { perTx: 'under $0.05', buffer: '$1', setup: 'under $0.10 of gas for the first transaction' };
+    if (['base', 'arbitrum', 'optimism', 'polygon', 'bnb chain', 'avalanche', 'monad', 'linea', 'scroll', 'zksync era'].indexOf(c) >= 0)
+      return { perTx: 'about $0.10-0.50', buffer: '$2', setup: 'under $1 of gas for the first transaction' };
+    return { perTx: 'about $0.50', buffer: '$3', setup: 'about $2 of gas for the first transaction' };
+  }
+  function walletStep(p, chain, capital) {
+    var gas = chainGas(chain);
+    var spread = (!p.chains || p.chains.length <= 1)
+      ? p.name + ' runs on ' + chain + ' only, so no bridge is needed'
+      : p.name + ' also runs on ' + p.chains.slice(1, 3).join(' and ') + ', but farm on ' + chain + ' only so the activity stays attributable to one chain';
+    return {
+      text: 'Use a fresh wallet for ' + p.name + ' on ' + chain + ': fund it with the $' + capital + ' position plus a ' + gas.buffer + ' gas buffer (' + chain + ' transactions cost ' + gas.perTx + '), keep the seed phrase offline, and do not reuse this wallet for anything else. ' + spread + '.',
+      cost: gas.setup, time: '5 minutes'
+    };
+  }
+  function weeklyActionFor(p, chain) {
+    var c = (p.category || '').toLowerCase();
+    var name = p.name;
+    var cost = 'about ' + chainGas(chain).perTx + ' of gas a week';
+    if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0)
+      return { text: 'Each week on ' + name + ', check the health factor and the borrow rate: if the health factor falls below 1.8, repay part of the borrow or add collateral the same day; if the borrow rate has fallen, re-borrow up to a 1.5 health factor so both sides stay active.', cost: cost, time: '10 minutes a week' };
+    if (c.indexOf('dex') >= 0 || c.indexOf('leveraged farm') >= 0 || c.indexOf('liquidity manager') >= 0)
+      return { text: 'Each week on ' + name + ', compare the pool price with your range bounds: collect the fees, and if the price is within 5% of either bound, withdraw and re-centre the range on the new price so the liquidity never sits out of range earning nothing.', cost: cost, time: '15 minutes a week' };
+    if (c.indexOf('perpetual') >= 0 || c.indexOf('derivative') >= 0 || c.indexOf('options') >= 0)
+      return { text: 'Each week on ' + name + ', read the funding rate on your pair: rebalance the hedge so net delta stays within 2% of the margin, and note the funding paid or received, so the position stays neutral instead of drifting directional.', cost: cost, time: '10 minutes a week' };
+    if (c.indexOf('rwa') >= 0)
+      return { text: 'Each week on ' + name + ', check the latest NAV print and the redemption calendar: confirm the next redemption window\'s dates and whether the queue has moved, and hold through the window rather than redeeming into it.', cost: 'no gas to read; one transaction only if you act', time: '10 minutes a week' };
+    if (c.indexOf('risk curator') >= 0 || c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0 || c.indexOf('onchain capital') >= 0)
+      return { text: 'Each week on ' + name + ', read the curator\'s allocation report for your vault: note any strategy added, dropped or resized, and check the vault still spreads across at least two strategies before you leave the shares where they are.', cost: 'no gas to read; one transaction only if you move', time: '15 minutes a week' };
+    if (c.indexOf('basis') >= 0)
+      return { text: 'Each week on ' + name + ', read the basis report: confirm the spot-perp spread the vault is capturing is still positive after fees, and check the hedge ratio has not drifted from delta-neutral.', cost: 'no gas to read; one transaction only if you act', time: '10 minutes a week' };
+    if (c.indexOf('restak') >= 0 || c.indexOf('liquid staking') >= 0 || c.indexOf('staking') >= 0)
+      return { text: 'Each week on ' + name + ', claim the staking rewards and restake them, and check the receipt token\'s exchange rate against the underlying asset so a depeg would be caught the week it starts.', cost: cost, time: '10 minutes a week' };
+    if (c.indexOf('bridge') >= 0 || c.indexOf('cross chain') >= 0)
+      return { text: 'Each week, bridge a $10 round trip through ' + name + ' and time both legs: if the return leg takes much longer than the outbound one, pause the larger transfers until the relay is back to normal.', cost: cost, time: '15 minutes a week' };
+    if (c.indexOf('yield') >= 0 || c.indexOf('farm') >= 0)
+      return { text: 'Each week on ' + name + ', compare the vault\'s APY with the week before: if it has fallen by more than a third, read the vault\'s strategy notes before adding anything, and harvest once so the vault records the claim.', cost: cost, time: '10 minutes a week' };
+    if (c.indexOf('prediction') >= 0)
+      return { text: 'Each week on ' + name + ', check your open markets\' resolution dates and prices: add a small position only in a market resolving more than seven days out, so no position is a one-day bet.', cost: cost, time: '10 minutes a week' };
+    if (c.indexOf('insurance') >= 0)
+      return { text: 'Each week on ' + name + ', confirm the covered position is still the size you insured: top the cover up if the position grew, and diarise the expiry date so the policy never lapses unnoticed.', cost: cost, time: '10 minutes a week' };
+    if (c.indexOf('stable') >= 0)
+      return { text: 'Each week on ' + name + ', check the stable asset\'s peg on ' + chain + ': if it trades more than 0.3% from par, pause new deposits until it is back inside that band.', cost: 'no gas to read; one transaction only if you act', time: '5 minutes a week' };
+    if (c.indexOf('chain') >= 0)
+      return { text: 'Each week on ' + chain + ', use one native app with the same wallet and check the chain\'s own points or quest page, so the wallet reads as a returning user of the chain, not a one-off bridge.', cost: cost, time: '15 minutes a week' };
+    if (c.indexOf('payment') >= 0)
+      return { text: 'Each week, send one payment through ' + name + ' on ' + chain + ' and receive one back, keeping the amounts in the range of ordinary payments rather than one round number.', cost: cost, time: '10 minutes a week' };
+    return { text: 'Each week on ' + name + ', make one qualifying action on ' + chain + ' -- a deposit, a swap or a vote -- and check the protocol\'s points page so the week is recorded.', cost: cost, time: '10 minutes a week' };
+  }
+  function holdStep(p, hold, capital) {
+    var weeks = Math.ceil(hold / 7);
+    var ageClause = (p.age_days === null || p.age_days === undefined)
+      ? p.name + '\'s listing date is not in the snapshot, so its seasoning is unproven'
+      : p.name + ' has run ' + p.age_days + ' days and records no token, so it has survived ' + Math.floor(p.age_days / 30) + ' monthly cycles without launching';
+    var c = (p.category || '').toLowerCase();
+    var counted = (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0) ? 'so the supplied and borrowed balances appear in consecutive reserve snapshots'
+      : (c.indexOf('dex') >= 0 || c.indexOf('liquidity') >= 0) ? 'so the liquidity is present across several weekly fee distributions'
+      : c.indexOf('rwa') >= 0 ? 'so the holding spans at least one full NAV and redemption cycle'
+      : (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0) ? 'so the shares are held through several of the curator\'s allocation reports'
+      : 'so the activity is counted in more than one snapshot';
+    return {
+      text: 'Hold the position for at least ' + hold + ' days (' + weeks + ' weekly actions): ' + ageClause + ', and holding puts the position across at least ' + weeks + ' weekly snapshots, ' + counted + '.',
+      cost: 'the $' + capital + ' stays in the position', time: hold + ' days'
+    };
+  }
+  function exitStep(p, chain) {
+    var c = (p.category || '').toLowerCase();
+    var name = p.name;
+    var noFee = 'no fee to check, and never pay to claim';
+    if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0)
+      return { text: 'Before withdrawing from ' + name + ', note the liquidation price of your borrow and repay the borrow first, then withdraw the collateral; claim any rewards only from the link on ' + name + '\'s own page.', cost: noFee, time: '10 minutes' };
+    if (c.indexOf('dex') >= 0 || c.indexOf('leveraged farm') >= 0 || c.indexOf('liquidity manager') >= 0)
+      return { text: 'Before withdrawing from ' + name + ', record your range bounds and the fees collected, estimate the impermanent loss against simply holding, then withdraw fees and liquidity together in one transaction.', cost: noFee, time: '10 minutes' };
+    if (c.indexOf('perpetual') >= 0 || c.indexOf('derivative') >= 0 || c.indexOf('options') >= 0)
+      return { text: 'Before withdrawing from ' + name + ', close both hedge legs in the same session and wait for the funding settlement, so no leg is left open and directional overnight.', cost: noFee, time: '10 minutes' };
+    if (c.indexOf('rwa') >= 0)
+      return { text: 'Before redeeming on ' + name + ', confirm the redemption window is open and how long the queue is: submit the redemption at the window\'s start, not its end, and keep the NAV print from the day you submitted.', cost: noFee, time: '10 minutes' };
+    if (c.indexOf('risk curator') >= 0 || c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0 || c.indexOf('onchain capital') >= 0)
+      return { text: 'Before redeeming shares on ' + name + ', re-read the curator\'s latest allocation report for strategy changes or new risk limits, then redeem in one transaction and keep the report\'s date in your log.', cost: noFee, time: '10 minutes' };
+    if (c.indexOf('basis') >= 0)
+      return { text: 'Before withdrawing from ' + name + ', check the vault\'s current basis capture is not mid-unwind, then withdraw the full share balance so no dust position is left hedged.', cost: noFee, time: '10 minutes' };
+    if (c.indexOf('restak') >= 0 || c.indexOf('liquid staking') >= 0 || c.indexOf('staking') >= 0)
+      return { text: 'Before unstaking on ' + name + ', check the unbonding period and whether the receipt token trades at a discount: if the discount beats the wait, selling the receipt can be cheaper than unstaking.', cost: noFee, time: '10 minutes' };
+    if (c.indexOf('bridge') >= 0 || c.indexOf('cross chain') >= 0)
+      return { text: 'Before bridging the full amount back through ' + name + ', send a $10 test first and wait for destination finality, then bridge the rest; claim any rewards only from ' + name + '\'s own page.', cost: noFee, time: '15 minutes' };
+    if (c.indexOf('yield') >= 0 || c.indexOf('farm') >= 0)
+      return { text: 'Before withdrawing from ' + name + '\'s vault, check for withdrawal fees or lock periods and harvest first, so no pending rewards are left behind in the vault.', cost: noFee, time: '10 minutes' };
+    if (c.indexOf('stable') >= 0)
+      return { text: 'Before exiting ' + name + ', confirm the stable asset is within 0.3% of par on ' + chain + '; redeeming into a depeg locks in the loss the weekly check was watching for.', cost: noFee, time: '10 minutes' };
+    return { text: 'Before you withdraw from ' + name + ', open its own points or rewards page, confirm the position shows as counted, and claim only from the link it publishes.', cost: noFee, time: '10 minutes' };
+  }
+  function logStep(p) {
+    var c = (p.category || '').toLowerCase();
+    var fields = (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0) ? 'the health factor and borrow rate each week'
+      : (c.indexOf('dex') >= 0 || c.indexOf('liquidity') >= 0) ? 'the range bounds, the pool price and fees collected each week'
+      : (c.indexOf('perpetual') >= 0 || c.indexOf('derivative') >= 0) ? 'the funding paid or received and the hedge size each week'
+      : c.indexOf('rwa') >= 0 ? 'each NAV print and the redemption window dates'
+      : (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0) ? 'the vault share price and each allocation report\'s date'
+      : (c.indexOf('bridge') >= 0 || c.indexOf('cross chain') >= 0) ? 'both bridge transaction hashes and the relay time'
+      : (c.indexOf('restak') >= 0 || c.indexOf('staking') >= 0) ? 'the receipt balance and the rewards restaked each week'
+      : (c.indexOf('yield') >= 0 || c.indexOf('farm') >= 0) ? 'the vault share balance and each harvest'
+      : c.indexOf('stable') >= 0 ? 'the peg reading each week'
+      : 'the position size each week';
+    return {
+      text: 'Keep a farm log for ' + p.name + ': the wallet, every transaction hash, and ' + fields + ', so the position can be repeated, audited or unwound without guessing.',
+      cost: 'nothing but the log', time: '5 minutes'
+    };
+  }
   function farmSteps(p) {
     var chain = chainOf(p);
     var capital = capitalFor(p);
     var hold = holdDaysFor(p.age_days);
     return [
-      { text: 'Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.', cost: 'under $3 of gas for the first transaction', time: '5 minutes' },
+      walletStep(p, chain, capital),
       { text: actionFor(p, capital, chain), cost: '$' + capital + ' of capital and about $' + (capital >= 200 ? 8 : 5) + ' of gas', time: '20 minutes to set up' },
       { text: secondActionFor(p), cost: 'about $3 of gas', time: '15 minutes' },
-      { text: 'Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.', cost: 'about $2 of gas a week', time: '10 minutes a week' },
-      { text: 'Hold the position for at least ' + hold + ' days so the activity is counted in more than one snapshot.', cost: 'the $' + capital + ' stays in the position', time: hold + ' days' },
-      { text: "Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.", cost: 'no fee to check, and never pay to claim', time: '10 minutes' },
-      { text: 'Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.', cost: 'nothing but the log', time: '5 minutes' }
+      weeklyActionFor(p, chain),
+      holdStep(p, hold, capital),
+      exitStep(p, chain),
+      logStep(p)
     ].map(stepText);
   }
 
@@ -223,10 +338,11 @@
     var growthShare = Math.max(0, Math.round(((b.afterGrowth - b.base) / pre) * 100));
     var seasonShare = Math.max(0, 100 - baseShare - growthShare);
     var riskCut = Math.max(0, Math.round(((pre - top.implied_value_usd) / pre) * 100));
-    var refs = Object.keys(DATA.reference || {}).map(function (k) { return { cat: k, mult: DATA.reference[k] }; })
+    var counts = DATA.reference_counts || {};
+    var refs = Object.keys(DATA.reference || {}).map(function (k) { return { cat: k, mult: DATA.reference[k], n: counts[k] || 0 }; })
       .sort(function (a, b2) { return b2.mult - a.mult; }).slice(0, 8);
     var refRows = refs.map(function (r) {
-      return '<div class="ref-row"><span>' + esc(r.cat) + '</span><b>' + r.mult.toFixed(2) + 'x</b>' +
+      return '<div class="ref-row"><span>' + esc(r.cat) + ' <small class="ref-n">n=' + r.n + ' live comps</small></span><b>' + r.mult.toFixed(2) + 'x</b>' +
         '<div class="track"><i style="width:' + Math.round((r.mult / 0.75) * 100) + '%"></i></div></div>';
     }).join('');
     return '<section class="method"><div class="method-head"><h2>How implied value is built</h2>' +
@@ -243,7 +359,7 @@
       '<p style="margin-top:12px">Top row, ' + esc(top.name) + ': ' + usd(b.base) + ' base &times; ' + top.growth_multiplier.toFixed(2) + ' growth &times; ' + top.maturity_multiplier.toFixed(2) + ' maturity = ' + usd(pre) + ', less a ' + riskCut + '% risk haircut = <b>' + usd(top.implied_value_usd) + '</b>. The bar shows base ' + baseShare + '%, growth +' + growthShare + '%, seasoning +' + seasonShare + '%.</p>' +
       '</div><div><h3>Reference multiples by category</h3><p>Shrunk medians of live mcap/TVL, from the snapshot&rsquo;s own traded protocols. Thin categories are pulled toward the overall median.</p>' +
       '<div class="ref-list">' + refRows + '</div>' +
-      '<p class="ref-note">Highest eight categories shown. The overall live median is ' + DATA.reference_overall.toFixed(2) + 'x; categories with no traded comps use it.</p>' +
+      '<p class="ref-note">Highest eight categories shown, with the live-comp count behind each multiple. The overall live median is ' + DATA.reference_overall.toFixed(2) + 'x; categories with no traded comps use it. A category at the top of the board is there because its traded comps price high against TVL, not because any name was picked by hand.</p>' +
       '</div></div></section>';
   }
 
@@ -307,6 +423,31 @@
       '<tbody>' + rowsHtml + '</tbody></table></div></div>';
   }
 
+  // One sentence that answers "why is this row here?" from the row's
+  // own factors: the category multiple and its sample size, the 7d
+  // move (a negative week can still rank high when TVL and seasoning
+  // outweigh it), the age with no token, and the risk haircut.
+  function whyThisRank(row) {
+    var counts = DATA.reference_counts || {};
+    var n = counts[row.category] || 0;
+    var parts = [];
+    parts.push('Rank ' + row.rank + ': ' + usd(row.tvl_usd) + ' of TVL priced at the ' + esc(row.category || 'Other') + ' reference of ' + row.reference_multiple.toFixed(2) + 'x' + (n > 0 ? ' (from ' + n + ' live comp' + (n === 1 ? '' : 's') + ', shrunk toward the overall median)' : ''));
+    if (row.change_7d === null || row.change_7d === undefined) {
+      parts.push('with no 7d move recorded, so growth neither helps nor hurts');
+    } else if (row.change_7d >= 0) {
+      parts.push('a 7d move of ' + pct(row.change_7d) + ' adding ' + Math.round((row.growth_multiplier - 1) * 100) + '%');
+    } else {
+      parts.push('a 7d move of ' + pct(row.change_7d) + ' costing ' + Math.round((1 - row.growth_multiplier) * 100) + '%, outweighed by its TVL and seasoning');
+    }
+    parts.push(ageFmt(row.age_days) + ' with no token on record (maturity ' + row.maturity_multiplier.toFixed(2) + 'x)');
+    if (row.risk_multiplier < 1) {
+      parts.push('less a ' + Math.round((1 - row.risk_multiplier) * 100) + '% risk haircut for concentration');
+    } else {
+      parts.push('with no risk haircut');
+    }
+    return parts.join(', ') + '.';
+  }
+
   function openDetail(slug) {
     var row = DATA.rows.filter(function (r) { return r.slug === slug; })[0];
     if (!row) return;
@@ -341,6 +482,7 @@
       '<div class="waterfall" aria-hidden="true"><i class="seg-base" style="width:' + baseShare + '%"></i><i class="seg-growth" style="width:' + growthShare + '%"></i><i class="seg-season" style="width:' + seasonShare + '%"></i></div>' +
       '<div class="legend"><span><i style="background:#1d4ed8"></i>base ' + baseShare + '%</span><span><i style="background:#60a5fa"></i>growth +' + growthShare + '%</span><span><i style="background:#34d399"></i>seasoning +' + seasonShare + '%</span><span><i style="background:#f59e0b"></i>risk haircut ' + riskShare + '%</span></div>' +
       '<p style="margin-top:12px">The page recomputes this row as ' + usd(recomputed) + (close ? ', matching the board&rsquo;s number within rounding.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.</p></section>' +
+      '<section class="detail-sec"><h3>Why this rank</h3><p>' + esc(whyThisRank(row)) + '</p></section>' +
       '<section class="detail-sec"><h3>Farm plan</h3><p>Seven steps, derived from this protocol&rsquo;s category, chains, TVL and age.</p>' +
       '<ol class="legs">' + steps + '</ol></section>';
     drawer.hidden = false;

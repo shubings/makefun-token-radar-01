@@ -150,6 +150,8 @@ tbody tr.is-open { background: var(--accent-wash); }
 .legs span { color: var(--muted); font-size: 12px; font-family: var(--mono); }
 .foot { margin-top: var(--s5); color: var(--muted); font-size: 12px; }
 .foot a { color: var(--accent); }
+/* V3: the live-comp sample count beside each reference multiple. */
+.ref-n { color: var(--muted); font-size: 11px; font-family: var(--mono); white-space: nowrap; }
 
 @media (max-width: 900px) {
   .wrap { padding: var(--s4); }
