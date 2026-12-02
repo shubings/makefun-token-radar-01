@@ -201,6 +201,8 @@ export interface RadarData {
   reference: Record<string, number>;
   /** How many live-token comps sit behind each category's multiple. */
   reference_counts: Record<string, number>;
+  /** Each category's own median mcap/TVL before shrinking, so the page can show raw beside shrunk. */
+  reference_raw: Record<string, number>;
   reference_overall: number;
   /** The watchlist slugs, so the page can split watchlist rows from early finds. */
   watchlist: string[];
@@ -279,7 +281,7 @@ export interface BoardSummary {
  * category needs about six traded comps before its own median outweighs
  * the live set's median -- one odd token cannot set its category's price.
  */
-export function referenceMultiples(snapshot: Snapshot, model: ModelConstants = MODEL): { byCategory: Record<string, number>; counts: Record<string, number>; overall: number } {
+export function referenceMultiples(snapshot: Snapshot, model: ModelConstants = MODEL): { byCategory: Record<string, number>; counts: Record<string, number>; raw: Record<string, number>; overall: number } {
   const live = snapshot.protocols.filter(
     (p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0 && p.category !== 'CEX',
   );
@@ -294,12 +296,14 @@ export function referenceMultiples(snapshot: Snapshot, model: ModelConstants = M
   }
   const byCategory: Record<string, number> = {};
   const counts: Record<string, number> = {};
+  const raw: Record<string, number> = {};
   for (const [key, ratios] of perCategory) {
     const own = medianOf(ratios, overall);
+    raw[key] = own;
     byCategory[key] = clamp((ratios.length * own + model.shrink_weight * overall) / (ratios.length + model.shrink_weight));
     counts[key] = ratios.length;
   }
-  return { byCategory, counts, overall: clamp(overall) };
+  return { byCategory, counts, raw, overall: clamp(overall) };
 }
 
 /** The reference multiple for one protocol's category, or the overall one when its category has no comps. */
@@ -686,19 +690,53 @@ function logStep(p: SnapshotProtocol): FarmStep {
   };
 }
 
+/** The same chain gas as chainGas, in numbers, so the totals step can sum the plan instead of restating it. */
+function chainGasUsd(chain: string): { setup: number; perTx: number } {
+  const c = chain.toLowerCase();
+  if (c === 'ethereum') return { setup: 9, perTx: 6.5 };
+  if (c === 'solana') return { setup: 0.1, perTx: 0.05 };
+  if (c === 'base' || c === 'arbitrum' || c === 'optimism' || c === 'polygon' || c === 'bnb chain' || c === 'avalanche' || c === 'monad' || c === 'linea' || c === 'scroll' || c === 'zksync era')
+    return { setup: 1, perTx: 0.3 };
+  return { setup: 2, perTx: 0.5 };
+}
+
 /**
- * A protocol's farm plan: seven steps, each an action with a cost and a
+ * Step 8 (V4): the plan's totals, summed from the steps above -- first
+ * month gas from the wallet, entry and follow-up gas plus the weekly
+ * gas for the weeks that fall in month one, weekly minutes read off
+ * the weekly step, snapshots from the hold length. The position
+ * capital is stated separately because it stays in the protocol; it
+ * is not spent. Nothing here is hand-written per protocol.
+ */
+function totalsStep(p: SnapshotProtocol, chain: string, capital: number, hold: number, weekly: FarmStep): FarmStep {
+  const gas = chainGasUsd(chain);
+  const weeks = Math.ceil(hold / 7);
+  const weeklyGas = weekly.cost.startsWith('no gas') ? 0 : gas.perTx;
+  const firstMonth = gas.setup + (capital >= 200 ? 8 : 5) + 3 + weeklyGas * Math.min(4, weeks);
+  const money = firstMonth < 10 ? `$${firstMonth.toFixed(2)}` : `$${Math.round(firstMonth)}`;
+  const minutes = Number((weekly.time.match(/\d+/) ?? ['10'])[0]);
+  return {
+    text: `Totals for ${p.name}: first-month gas about ${money} on ${chain} (the $${capital} position capital stays in the protocol and is not spent), weekly upkeep about ${minutes} minutes, and the ${hold}-day hold spans about ${weeks} weekly snapshots.`,
+    cost: `about ${money} of gas in the first month`,
+    time: `${minutes} minutes a week for ${hold} days`,
+  };
+}
+
+/**
+ * A protocol's farm plan: eight steps, each an action with a cost and a
  * time. The plan is derived from the protocol's own record (category,
  * chains, TVL, age), never from a hand-written list of names. V3
  * writes steps 1, 4, 5, 6 and 7 from those same fields -- chain gas,
  * the category's weekly mechanism, the real age, the category's exit
  * risk, the category's log fields -- so two protocols in different
- * categories no longer share five identical steps.
+ * categories no longer share five identical steps. V4 adds step 8,
+ * the summed totals.
  */
 export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const chain = chainOf(p);
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
+  const weekly = weeklyActionFor(p, chain);
   return [
     walletStep(p, chain, capital),
     {
@@ -711,10 +749,11 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       cost: 'about $3 of gas',
       time: '15 minutes',
     },
-    weeklyActionFor(p, chain),
+    weekly,
     holdStep(p, age, hold, capital),
     exitStep(p, chain),
     logStep(p),
+    totalsStep(p, chain, capital, hold, weekly),
   ];
 }
 
@@ -775,6 +814,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     live_size: live.length,
     reference: refs.byCategory,
     reference_counts: refs.counts,
+    reference_raw: refs.raw,
     reference_overall: refs.overall,
     watchlist: [...snapshot.watchlist],
     rows: board.map(radarRow),

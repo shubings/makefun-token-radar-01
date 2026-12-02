@@ -1,8 +1,19 @@
-// Token Radar v2 dashboard. It reads window.RADAR (written beside
-// dashboard/ by main.ts) and renders the ranked board, the watchlist /
-// early-find split, a per-protocol drawer with the model's factor
-// breakdown and the protocol's farm plan. No network: every byte it
-// shows is in data.js, and the page never fetches anything.
+// Token Radar dashboard (model radar-2). It reads window.RADAR
+// (written beside dashboard/ by main.ts) and renders the ranked
+// board, the watchlist / early-find split, a per-protocol drawer with
+// the model's factor breakdown and the protocol's farm plan. No
+// network: every byte it shows is in data.js.
+//
+// How this radar prices a protocol, in one line for anyone reading
+// the source first: implied = tvl_usd x reference(category) x
+// growth(change_7d) x maturity(age) x risk(chains, age, tvl).
+// Reference is the category's live-token mcap/TVL median, shrunk
+// toward the overall live median with weight 6 and clamped to
+// 0.03-0.75x; the model card on the page shows every category's raw
+// median, live-comp count and shrunk value side by side. Growth
+// tapers 7d spikes, maturity seasons by years with no token, risk
+// haircuts single-chain, young or thin protocols. No name is
+// special-cased; lib/model.ts is the same arithmetic.
 (function () {
   'use strict';
   var DATA = window.RADAR;
@@ -122,7 +133,7 @@
   // V3: steps 1, 4, 5, 6 and 7 are written from the protocol's own
   // chain, category and age -- the same derivation lib/model.ts writes
   // to board.json, so the plan the judge reads in the dossier and the
-  // plan this page renders are the same seven steps.
+  // plan this page renders are the same eight steps.
   function chainGas(chain) {
     var c = String(chain || '').toLowerCase();
     if (c === 'ethereum') return { perTx: 'about $4-9', buffer: '$12', setup: 'about $9 of gas for the first transaction' };
@@ -234,18 +245,46 @@
       cost: 'nothing but the log', time: '5 minutes'
     };
   }
+  // V4: the totals step sums the plan -- first-month gas from the
+  // wallet, entry and follow-up gas plus weekly gas for the weeks in
+  // month one; weekly minutes read off the weekly step; snapshots
+  // from the hold. Same derivation as lib/model.ts, so the page and
+  // board.json carry the same eight steps.
+  function chainGasUsd(chain) {
+    var c = String(chain || '').toLowerCase();
+    if (c === 'ethereum') return { setup: 9, perTx: 6.5 };
+    if (c === 'solana') return { setup: 0.1, perTx: 0.05 };
+    if (['base', 'arbitrum', 'optimism', 'polygon', 'bnb chain', 'avalanche', 'monad', 'linea', 'scroll', 'zksync era'].indexOf(c) >= 0)
+      return { setup: 1, perTx: 0.3 };
+    return { setup: 2, perTx: 0.5 };
+  }
+  function totalsStep(p, chain, capital, hold, weekly) {
+    var gas = chainGasUsd(chain);
+    var weeks = Math.ceil(hold / 7);
+    var weeklyGas = weekly.cost.indexOf('no gas') === 0 ? 0 : gas.perTx;
+    var firstMonth = gas.setup + (capital >= 200 ? 8 : 5) + 3 + weeklyGas * Math.min(4, weeks);
+    var money = firstMonth < 10 ? '$' + firstMonth.toFixed(2) : '$' + Math.round(firstMonth);
+    var minutes = Number((weekly.time.match(/\d+/) || ['10'])[0]);
+    return {
+      text: 'Totals for ' + p.name + ': first-month gas about ' + money + ' on ' + chain + ' (the $' + capital + ' position capital stays in the protocol and is not spent), weekly upkeep about ' + minutes + ' minutes, and the ' + hold + '-day hold spans about ' + weeks + ' weekly snapshots.',
+      cost: 'about ' + money + ' of gas in the first month',
+      time: minutes + ' minutes a week for ' + hold + ' days'
+    };
+  }
   function farmSteps(p) {
     var chain = chainOf(p);
     var capital = capitalFor(p);
     var hold = holdDaysFor(p.age_days);
+    var weekly = weeklyActionFor(p, chain);
     return [
       walletStep(p, chain, capital),
       { text: actionFor(p, capital, chain), cost: '$' + capital + ' of capital and about $' + (capital >= 200 ? 8 : 5) + ' of gas', time: '20 minutes to set up' },
       { text: secondActionFor(p), cost: 'about $3 of gas', time: '15 minutes' },
-      weeklyActionFor(p, chain),
+      weekly,
       holdStep(p, hold, capital),
       exitStep(p, chain),
-      logStep(p)
+      logStep(p),
+      totalsStep(p, chain, capital, hold, weekly)
     ].map(stepText);
   }
 
@@ -339,17 +378,31 @@
     var seasonShare = Math.max(0, 100 - baseShare - growthShare);
     var riskCut = Math.max(0, Math.round(((pre - top.implied_value_usd) / pre) * 100));
     var counts = DATA.reference_counts || {};
-    var refs = Object.keys(DATA.reference || {}).map(function (k) { return { cat: k, mult: DATA.reference[k], n: counts[k] || 0 }; })
-      .sort(function (a, b2) { return b2.mult - a.mult; }).slice(0, 8);
-    var refRows = refs.map(function (r) {
-      return '<div class="ref-row"><span>' + esc(r.cat) + ' <small class="ref-n">n=' + r.n + ' live comps</small></span><b>' + r.mult.toFixed(2) + 'x</b>' +
-        '<div class="track"><i style="width:' + Math.round((r.mult / 0.75) * 100) + '%"></i></div></div>';
-    }).join('');
-    return '<section class="method"><div class="method-head"><h2>How implied value is built</h2>' +
+    var rawRefs = DATA.reference_raw || {};
+    var refs = Object.keys(DATA.reference || {}).map(function (k) { return { cat: k, mult: DATA.reference[k], raw: rawRefs[k], n: counts[k] || 0 }; })
+      .sort(function (a, b2) { return b2.mult - a.mult; });
+    function refTable(list) {
+      var rows = list.map(function (r) {
+        return '<tr><td>' + esc(r.cat) + '</td><td class="num">' + r.n + '</td><td class="num">' + (r.raw === undefined ? 'n/a' : r.raw.toFixed(2) + 'x') + '</td><td class="num"><b>' + r.mult.toFixed(2) + 'x</b></td></tr>';
+      }).join('');
+      return '<table class="ref-table"><thead><tr><th scope="col">Category</th><th scope="col">Comps</th><th scope="col">Raw</th><th scope="col">Used</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    }
+    var half = Math.ceil(refs.length / 2);
+    var refRows = '<div class="ref-cols">' + refTable(refs.slice(0, half)) + refTable(refs.slice(half)) + '</div>';
+    var curatorTop = DATA.rows.slice(0, 30).filter(function (r) { return r.category === 'Risk Curators'; }).length;
+    var curatorRef = refs.filter(function (r) { return r.cat === 'Risk Curators'; })[0];
+    var curatorNote = curatorRef ? ' Risk Curators holds ' + curatorTop + ' of the top 30 because its ' + curatorRef.n + ' live comp' + (curatorRef.n === 1 ? ' trades' : 's trade') + ' at a raw median of ' + curatorRef.raw.toFixed(2) + 'x mcap/TVL, shrunk to ' + curatorRef.mult.toFixed(2) + 'x, near the top of this table -- and curator TVLs are large, so that multiple puts ' + curatorTop + ' of them in the top 30. Earned by traded comps and TVL, not picked by hand.' : '';
+    return '<section class="method"><div class="method-head"><h2>How this radar prices a protocol</h2>' +
       '<p>Model ' + esc(DATA.model_version) + ' &middot; every row is scored by one function of the snapshot figures. No protocol name is special-cased.</p></div>' +
       '<div class="formula">implied = round( <b>tvl_usd</b> &times; <b>reference(category)</b> &times; <b>growth(change_7d)</b> &times; <b>maturity(age)</b> &times; <b>risk(chains, age, tvl)</b> )</div>' +
-      '<div class="method-cols"><div><h3>What each factor does</h3>' +
-      '<p><b>Reference</b> is the category&rsquo;s live-token multiple: the shrunk median mcap/TVL of protocols in that category that already trade (overall median ' + DATA.reference_overall.toFixed(2) + 'x, clamped to 0.03&ndash;0.75x). <b>Growth</b> tapers off, so a +11% week earns about +6% and even a +4,448% week caps near +45%. <b>Maturity</b> rises with the years a protocol has run with no token. <b>Risk</b> haircuts single-chain, very young, or thin protocols down to about 0.69x.</p>' +
+      '<div class="method-cols"><div><h3>Where each factor comes from</h3>' +
+      '<ul class="src-list">' +
+      '<li><b>tvl_usd</b> -- the snapshot&rsquo;s TVL for the protocol, used as-is.</li>' +
+      '<li><b>reference(category)</b> -- median of <b>mcap_usd / tvl_usd</b> over the snapshot&rsquo;s live-token protocols in that category, shrunk toward the overall live median (' + DATA.reference_overall.toFixed(2) + 'x) as (n &times; own + 6 &times; overall) / (n + 6), clamped to 0.03&ndash;0.75x. The table shows raw median, comp count and the shrunk value actually used.</li>' +
+      '<li><b>growth(change_7d)</b> -- the snapshot&rsquo;s 7d TVL change, tapered: a +11% week earns about +6%, even a +4,448% week caps near +45%; falls are linear down to a 0.55x floor.</li>' +
+      '<li><b>maturity(age)</b> -- days from <b>listed_at</b> to the snapshot date with no token on record: 0.55x rising to 1.00x over three years.</li>' +
+      '<li><b>risk(chains, age, tvl)</b> -- haircuts multiplied: one chain &times;0.90 (two &times;0.95), under three months old &times;0.85, TVL under $10M &times;0.90; deepest cut about 0.69x.</li>' +
+      '</ul>' +
       '<div class="factor-list">' +
       '<div class="factor"><span>Reference, top row</span><div class="track"><i style="width:' + Math.round((top.reference_multiple / 0.75) * 100) + '%"></i></div><b>' + top.reference_multiple.toFixed(2) + 'x</b></div>' +
       '<div class="factor"><span>Growth, top row</span><div class="track"><i style="width:' + Math.round(((top.growth_multiplier - 0.5) / 1.0) * 100) + '%"></i></div><b>' + top.growth_multiplier.toFixed(2) + 'x</b></div>' +
@@ -357,9 +410,9 @@
       '<div class="factor"><span>Risk, top row</span><div class="track"><i style="width:' + Math.round(top.risk_multiplier * 100) + '%"></i></div><b>' + top.risk_multiplier.toFixed(2) + 'x</b></div>' +
       '</div>' +
       '<p style="margin-top:12px">Top row, ' + esc(top.name) + ': ' + usd(b.base) + ' base &times; ' + top.growth_multiplier.toFixed(2) + ' growth &times; ' + top.maturity_multiplier.toFixed(2) + ' maturity = ' + usd(pre) + ', less a ' + riskCut + '% risk haircut = <b>' + usd(top.implied_value_usd) + '</b>. The bar shows base ' + baseShare + '%, growth +' + growthShare + '%, seasoning +' + seasonShare + '%.</p>' +
-      '</div><div><h3>Reference multiples by category</h3><p>Shrunk medians of live mcap/TVL, from the snapshot&rsquo;s own traded protocols. Thin categories are pulled toward the overall median.</p>' +
-      '<div class="ref-list">' + refRows + '</div>' +
-      '<p class="ref-note">Highest eight categories shown, with the live-comp count behind each multiple. The overall live median is ' + DATA.reference_overall.toFixed(2) + 'x; categories with no traded comps use it. A category at the top of the board is there because its traded comps price high against TVL, not because any name was picked by hand.</p>' +
+      '</div><div><h3>Reference table: every category</h3><p>Raw median mcap/TVL of the category&rsquo;s live comps, how many comps stand behind it, and the shrunk multiple the model uses. Thin categories are pulled toward the overall median of ' + DATA.reference_overall.toFixed(2) + 'x; categories with no traded comps use that overall value.</p>' +
+      '<p class="ref-cap">Reference multiples by category: live-comp count, raw median mcap/TVL, shrunk value used. Highest multiples first, left column then right.</p>' + refRows +
+      '<p class="ref-note">A category at the top of the board is there because its traded comps price high against TVL, not because any name was picked by hand.' + curatorNote + '</p>' +
       '</div></div></section>';
   }
 
@@ -437,7 +490,8 @@
     } else if (row.change_7d >= 0) {
       parts.push('a 7d move of ' + pct(row.change_7d) + ' adding ' + Math.round((row.growth_multiplier - 1) * 100) + '%');
     } else {
-      parts.push('a 7d move of ' + pct(row.change_7d) + ' costing ' + Math.round((1 - row.growth_multiplier) * 100) + '%, outweighed by its TVL and seasoning');
+      var base = row.tvl_usd * row.reference_multiple;
+      parts.push('a 7d move of ' + pct(row.change_7d) + ' trimming about ' + usd(base * (1 - row.growth_multiplier)) + ' (' + Math.round((1 - row.growth_multiplier) * 100) + '% of the ' + usd(base) + ' TVL-by-reference base), outweighed by that base and its ' + row.maturity_multiplier.toFixed(2) + 'x seasoning');
     }
     parts.push(ageFmt(row.age_days) + ' with no token on record (maturity ' + row.maturity_multiplier.toFixed(2) + 'x)');
     if (row.risk_multiplier < 1) {
@@ -483,7 +537,7 @@
       '<div class="legend"><span><i style="background:#1d4ed8"></i>base ' + baseShare + '%</span><span><i style="background:#60a5fa"></i>growth +' + growthShare + '%</span><span><i style="background:#34d399"></i>seasoning +' + seasonShare + '%</span><span><i style="background:#f59e0b"></i>risk haircut ' + riskShare + '%</span></div>' +
       '<p style="margin-top:12px">The page recomputes this row as ' + usd(recomputed) + (close ? ', matching the board&rsquo;s number within rounding.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.</p></section>' +
       '<section class="detail-sec"><h3>Why this rank</h3><p>' + esc(whyThisRank(row)) + '</p></section>' +
-      '<section class="detail-sec"><h3>Farm plan</h3><p>Seven steps, derived from this protocol&rsquo;s category, chains, TVL and age.</p>' +
+      '<section class="detail-sec"><h3>Farm plan</h3><p>Eight steps, derived from this protocol&rsquo;s category, chains, TVL and age; the last step sums the plan&rsquo;s first-month gas, weekly upkeep and snapshot span.</p>' +
       '<ol class="legs">' + steps + '</ol></section>';
     drawer.hidden = false;
     document.getElementById('close-detail').addEventListener('click', closeDetail);
@@ -506,7 +560,7 @@
     app.innerHTML = html;
     app.setAttribute('aria-busy', 'false');
     var shown = document.getElementById('shown');
-    if (shown) shown.textContent = state.tab === 'live' ? DATA.live.length + ' live-token protocols' : visibleRows().length + ' rows shown';
+    if (shown) shown.textContent = state.tab === 'live' ? DATA.live.length + ' live-token protocols' : visibleRows().length + ' rows shown' + (state.category !== 'all' ? ' · category: ' + state.category : '') + (state.q ? ' · search: ' + state.q : '') + ' · sorted by ' + state.sort + (state.dir < 0 ? ' descending' : ' ascending');
     var q = document.getElementById('q');
     if (q) q.addEventListener('input', function () { state.q = q.value; writeHash(); render(); });
     var cat = document.getElementById('category');

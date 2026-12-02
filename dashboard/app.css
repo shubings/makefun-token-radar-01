@@ -51,14 +51,14 @@ button { cursor: pointer; }
 .chip b { color: var(--ink); font-weight: 600; }
 
 /* KPI cards. */
-.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); margin-top: var(--s5); }
-.kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--s4) var(--s5); }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); margin-top: var(--s4); }
+.kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--s3) var(--s5); }
 .kpi span { display: block; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
 .kpi b { display: block; font-family: var(--mono); font-size: 26px; font-weight: 600; margin-top: var(--s1); }
 .kpi small { display: block; color: var(--muted); font-size: 12px; margin-top: var(--s1); }
 
 /* Methodology panel: formula, factor bars, reference table. */
-.method { margin-top: var(--s5); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--s5); }
+.method { margin-top: var(--s4); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--s4) var(--s5); }
 .method-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s2); }
 .method-head p { color: var(--muted); font-size: 13px; }
 .formula { margin-top: var(--s4); padding: var(--s4); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); font-family: var(--mono); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
@@ -72,11 +72,14 @@ button { cursor: pointer; }
 .factor .track { height: 8px; border-radius: 4px; background: var(--paper); border: 1px solid var(--line); overflow: hidden; }
 .factor .track i { display: block; height: 100%; background: var(--accent); }
 .factor b { font-family: var(--mono); font-weight: 600; text-align: right; }
-.ref-list { display: grid; gap: var(--s1); margin-top: var(--s3); }
-.ref-row { display: grid; grid-template-columns: minmax(0, 1fr) 52px; gap: var(--s3); align-items: baseline; font-size: 13px; }
-.ref-row .track { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--paper); border: 1px solid var(--line); overflow: hidden; }
-.ref-row .track i { display: block; height: 100%; background: var(--accent); opacity: 0.65; }
-.ref-row b { font-family: var(--mono); font-weight: 600; text-align: right; }
+.src-list { margin: var(--s2) 0 0; padding-left: 18px; display: grid; gap: var(--s2); color: var(--muted); font-size: 13px; }
+.src-list b { color: var(--ink); font-family: var(--mono); font-weight: 600; }
+.ref-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s4); }
+.ref-cap { color: var(--muted); font-size: 12px; margin-top: var(--s2); }
+.ref-table { width: 100%; border-collapse: collapse; margin-top: var(--s2); font-size: 12px; line-height: 1.35; }
+.ref-table th { text-align: left; color: var(--muted); font-weight: 600; padding: 2px 6px; border-bottom: 1px solid var(--line); }
+.ref-table td { padding: 2px 6px; border-bottom: 1px solid var(--line); }
+.ref-table td.num, .ref-table th:nth-child(n+2) { text-align: right; font-family: var(--mono); }
 .ref-note { color: var(--muted); font-size: 12px; margin-top: var(--s3); }
 
 /* Controls: search, category, sort, tabs. */
@@ -120,17 +123,17 @@ tbody tr.is-open { background: var(--accent-wash); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 /* Detail drawer. */
-.detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 94vw); z-index: 30; background: var(--card); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgba(27, 36, 48, 0.16); padding: var(--s5); overflow-y: auto; }
+.detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 94vw); z-index: 30; background: var(--card); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgba(27, 36, 48, 0.16); padding: var(--s4); overflow-y: auto; }
 .detail[hidden] { display: none; }
 .detail-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); }
 .detail-top .eyebrow { color: var(--accent); }
 .detail-top h2 { margin-top: var(--s1); font-size: 24px; }
 .detail-top p { color: var(--muted); font-size: 13px; margin-top: var(--s1); }
 .x { flex: none; min-width: 34px; min-height: 34px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
-.detail-sec { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.detail-sec { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); }
 .detail-sec h3 { margin-bottom: var(--s2); }
 .detail-sec > p { color: var(--muted); font-size: 13px; }
-.build { display: grid; gap: var(--s2); margin-top: var(--s3); font-size: 13px; }
+.build { display: grid; gap: var(--s1); margin-top: var(--s2); font-size: 13px; }
 .build div { display: flex; justify-content: space-between; gap: var(--s3); }
 .build span { color: var(--muted); }
 .build b { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
@@ -144,8 +147,8 @@ tbody tr.is-open { background: var(--accent-wash); }
 .waterfall .seg-risk { background: #f59e0b; }
 .legend { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s2); font-size: 12px; color: var(--muted); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
-.legs { margin: var(--s3) 0 0; padding-left: var(--s5); display: grid; gap: var(--s3); }
-.legs li { padding-left: var(--s1); }
+.legs { margin: var(--s2) 0 0; padding-left: var(--s5); display: grid; gap: var(--s1); }
+.legs li { padding-left: var(--s1); font-size: 13px; line-height: 1.4; }
 .legs b { display: block; font-weight: 550; }
 .legs span { color: var(--muted); font-size: 12px; font-family: var(--mono); }
 .foot { margin-top: var(--s5); color: var(--muted); font-size: 12px; }
