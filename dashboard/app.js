@@ -91,7 +91,7 @@
       return 'Send $' + capital + ' through ' + name + ' on ' + chain + ' in three payments over two weeks, so the activity looks like real usage rather than a single transfer.';
     return 'Deposit $' + capital + ' of USDC into ' + name + ' on ' + chain + " and keep the position open, checking the protocol's own points page once a week.";
   }
-  function secondActionFor(p) {
+  function secondActionFor(p, chain) {
     var c = (p.category || '').toLowerCase();
     var name = p.name;
     if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0)
@@ -101,7 +101,7 @@
     if (c.indexOf('perpetual') >= 0 || c.indexOf('derivative') >= 0 || c.indexOf('options') >= 0)
       return 'Close the hedge on ' + name + ' once a week and reopen it at the new funding rate, so the margin account keeps turning over.';
     if (c.indexOf('rwa') >= 0)
-      return "Check " + name + "'s redemption window and note the next date before you would ever redeem, so you never redeem into a closed window.";
+      return "Check " + name + "'s redemption window on " + chain + " and note the next date before you would ever redeem, so you never redeem into a closed window.";
     if (c.indexOf('risk curator') >= 0 || c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0 || c.indexOf('onchain capital') >= 0)
       return 'Compare the vault you hold on ' + name + ' with one other vault from the same curator and move a small share if the other one allocates better.';
     if (c.indexOf('basis') >= 0)
@@ -119,10 +119,10 @@
     if (c.indexOf('stable') >= 0)
       return 'Swap a tenth of the stable position on ' + name + ' into the paired asset and back, so the position shows a swap as well as a hold.';
     if (c.indexOf('chain') >= 0)
-      return 'Use a third native app on ' + chainOf(p) + ' with the same wallet, so the chain sees a repeat user rather than a single visit.';
+      return 'Use a third native app on ' + chain + ' with the same wallet, so the chain sees a repeat user rather than a single visit.';
     if (c.indexOf('payment') >= 0)
-      return 'Receive one payment back through ' + name + ', so the wallet shows both directions of flow.';
-    return 'Make one more deposit into ' + name + ' the following week, so the position shows a second entry.';
+      return 'Receive one payment back through ' + name + ' on ' + chain + ', so the wallet shows both directions of flow.';
+    return 'Make one more deposit into ' + name + ' on ' + chain + ' the following week, so the position shows a second entry.';
   }
   function stepText(step) {
     var s = step.text + ' Cost: ' + step.cost + '. Time: ' + step.time + '.';
@@ -155,7 +155,8 @@
   function weeklyActionFor(p, chain) {
     var c = (p.category || '').toLowerCase();
     var name = p.name;
-    var cost = 'about ' + chainGas(chain).perTx + ' of gas a week';
+    // perTx already carries its qualifier ("about $4-9", "under $0.05").
+    var cost = chainGas(chain).perTx + ' of gas a week';
     if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0)
       return { text: 'Each week on ' + name + ', check the health factor and the borrow rate: if the health factor falls below 1.8, repay part of the borrow or add collateral the same day; if the borrow rate has fallen, re-borrow up to a 1.5 health factor so both sides stay active.', cost: cost, time: '10 minutes a week' };
     if (c.indexOf('dex') >= 0 || c.indexOf('leveraged farm') >= 0 || c.indexOf('liquidity manager') >= 0)
@@ -245,24 +246,23 @@
       cost: 'nothing but the log', time: '5 minutes'
     };
   }
-  // V4: the totals step sums the plan -- first-month gas from the
-  // wallet, entry and follow-up gas plus weekly gas for the weeks in
-  // month one; weekly minutes read off the weekly step; snapshots
-  // from the hold. Same derivation as lib/model.ts, so the page and
+  // V4: the totals step sums the plan's own stated gas -- the gas
+  // dollars each cost line names (a range at its midpoint, a ceiling
+  // at the ceiling, "no gas" at zero; the entry step's capital never
+  // counts, only its "of gas" amount) -- for the wallet, entry and
+  // follow-up steps plus the weekly step for the weeks in month one;
+  // weekly minutes read off the weekly step; snapshots from the
+  // hold. Same derivation as lib/model.ts, so the page and
   // board.json carry the same eight steps.
-  function chainGasUsd(chain) {
-    var c = String(chain || '').toLowerCase();
-    if (c === 'ethereum') return { setup: 9, perTx: 6.5 };
-    if (c === 'solana') return { setup: 0.1, perTx: 0.05 };
-    if (['base', 'arbitrum', 'optimism', 'polygon', 'bnb chain', 'avalanche', 'monad', 'linea', 'scroll', 'zksync era'].indexOf(c) >= 0)
-      return { setup: 1, perTx: 0.3 };
-    return { setup: 2, perTx: 0.5 };
+  function gasDollars(cost) {
+    var range = cost.match(/\$(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s+of gas/);
+    if (range) return (Number(range[1]) + Number(range[2])) / 2;
+    var single = cost.match(/\$(\d+(?:\.\d+)?)\s+of gas/);
+    return single ? Number(single[1]) : 0;
   }
-  function totalsStep(p, chain, capital, hold, weekly) {
-    var gas = chainGasUsd(chain);
+  function totalsStep(p, chain, capital, hold, weekly, entry, followUp) {
     var weeks = Math.ceil(hold / 7);
-    var weeklyGas = weekly.cost.indexOf('no gas') === 0 ? 0 : gas.perTx;
-    var firstMonth = gas.setup + (capital >= 200 ? 8 : 5) + 3 + weeklyGas * Math.min(4, weeks);
+    var firstMonth = gasDollars(chainGas(chain).setup) + gasDollars(entry.cost) + gasDollars(followUp.cost) + gasDollars(weekly.cost) * Math.min(4, weeks);
     var money = firstMonth < 10 ? '$' + firstMonth.toFixed(2) : '$' + Math.round(firstMonth);
     var minutes = Number((weekly.time.match(/\d+/) || ['10'])[0]);
     return {
@@ -276,15 +276,17 @@
     var capital = capitalFor(p);
     var hold = holdDaysFor(p.age_days);
     var weekly = weeklyActionFor(p, chain);
+    var entry = { text: actionFor(p, capital, chain), cost: '$' + capital + ' of capital and about $' + (capital >= 200 ? 8 : 5) + ' of gas', time: '20 minutes to set up' };
+    var followUp = { text: secondActionFor(p, chain), cost: 'about $3 of gas', time: '15 minutes' };
     return [
       walletStep(p, chain, capital),
-      { text: actionFor(p, capital, chain), cost: '$' + capital + ' of capital and about $' + (capital >= 200 ? 8 : 5) + ' of gas', time: '20 minutes to set up' },
-      { text: secondActionFor(p), cost: 'about $3 of gas', time: '15 minutes' },
+      entry,
+      followUp,
       weekly,
       holdStep(p, hold, capital),
       exitStep(p, chain),
       logStep(p),
-      totalsStep(p, chain, capital, hold, weekly)
+      totalsStep(p, chain, capital, hold, weekly, entry, followUp)
     ].map(stepText);
   }
 
@@ -391,7 +393,7 @@
     var refRows = '<div class="ref-cols">' + refTable(refs.slice(0, half)) + refTable(refs.slice(half)) + '</div>';
     var curatorTop = DATA.rows.slice(0, 30).filter(function (r) { return r.category === 'Risk Curators'; }).length;
     var curatorRef = refs.filter(function (r) { return r.cat === 'Risk Curators'; })[0];
-    var curatorNote = curatorRef ? ' Risk Curators holds ' + curatorTop + ' of the top 30 because its ' + curatorRef.n + ' live comp' + (curatorRef.n === 1 ? ' trades' : 's trade') + ' at a raw median of ' + curatorRef.raw.toFixed(2) + 'x mcap/TVL, shrunk to ' + curatorRef.mult.toFixed(2) + 'x, near the top of this table -- and curator TVLs are large, so that multiple puts ' + curatorTop + ' of them in the top 30. Earned by traded comps and TVL, not picked by hand.' : '';
+    var curatorNote = (curatorRef && curatorRef.raw !== undefined) ? ' Risk Curators holds ' + curatorTop + ' of the top 30 because its ' + curatorRef.n + ' live comp' + (curatorRef.n === 1 ? ' trades' : 's trade') + ' at a raw median of ' + curatorRef.raw.toFixed(2) + 'x mcap/TVL, shrunk to ' + curatorRef.mult.toFixed(2) + 'x, near the top of this table -- and curator TVLs are large, so that multiple puts ' + curatorTop + ' of them in the top 30. Earned by traded comps and TVL, not picked by hand.' : '';
     return '<section class="method"><div class="method-head"><h2>How this radar prices a protocol</h2>' +
       '<p>Model ' + esc(DATA.model_version) + ' &middot; every row is scored by one function of the snapshot figures. No protocol name is special-cased.</p></div>' +
       '<div class="formula">implied = round( <b>tvl_usd</b> &times; <b>reference(category)</b> &times; <b>growth(change_7d)</b> &times; <b>maturity(age)</b> &times; <b>risk(chains, age, tvl)</b> )</div>' +

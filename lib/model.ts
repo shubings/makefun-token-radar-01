@@ -571,7 +571,9 @@ function weeklyActionFor(p: SnapshotProtocol, chain: string): FarmStep {
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
   const gas = chainGas(chain);
-  const cost = `about ${gas.perTx} of gas a week`;
+  // gas.perTx already carries its qualifier ("about $4-9", "under
+  // $0.05"), so the weekly cost uses it as written.
+  const cost = `${gas.perTx} of gas a week`;
   if (c.includes('lend') || c.includes('cdp') || c.includes('collateral'))
     return { text: `Each week on ${name}, check the health factor and the borrow rate: if the health factor falls below 1.8, repay part of the borrow or add collateral the same day; if the borrow rate has fallen, re-borrow up to a 1.5 health factor so both sides stay active.`, cost, time: '10 minutes a week' };
   if (c.includes('dex') || c.includes('leveraged farm') || c.includes('liquidity manager'))
@@ -690,29 +692,38 @@ function logStep(p: SnapshotProtocol): FarmStep {
   };
 }
 
-/** The same chain gas as chainGas, in numbers, so the totals step can sum the plan instead of restating it. */
-function chainGasUsd(chain: string): { setup: number; perTx: number } {
-  const c = chain.toLowerCase();
-  if (c === 'ethereum') return { setup: 9, perTx: 6.5 };
-  if (c === 'solana') return { setup: 0.1, perTx: 0.05 };
-  if (c === 'base' || c === 'arbitrum' || c === 'optimism' || c === 'polygon' || c === 'bnb chain' || c === 'avalanche' || c === 'monad' || c === 'linea' || c === 'scroll' || c === 'zksync era')
-    return { setup: 1, perTx: 0.3 };
-  return { setup: 2, perTx: 0.5 };
+/**
+ * The gas dollars a step's own cost line states, as a number: a range
+ * ("about $4-9") counts at its midpoint, a ceiling ("under $0.10") at
+ * the ceiling, a cost with no gas ("no gas to read") at zero. The
+ * totals step sums these, so its figure is the plan's own arithmetic
+ * and cannot drift from the steps it totals.
+ */
+function gasDollars(cost: string): number {
+  // Only the amount the cost line calls gas counts: the entry step's
+  // "$200 of capital and about $8 of gas" contributes 8, never 200.
+  const range = cost.match(/\$(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s+of gas/);
+  if (range) return (Number(range[1]) + Number(range[2])) / 2;
+  const single = cost.match(/\$(\d+(?:\.\d+)?)\s+of gas/);
+  return single ? Number(single[1]) : 0;
 }
 
 /**
- * Step 8 (V4): the plan's totals, summed from the steps above -- first
- * month gas from the wallet, entry and follow-up gas plus the weekly
- * gas for the weeks that fall in month one, weekly minutes read off
- * the weekly step, snapshots from the hold length. The position
- * capital is stated separately because it stays in the protocol; it
- * is not spent. Nothing here is hand-written per protocol.
+ * Step 8 (V4): the plan's totals, summed from the steps above -- the
+ * wallet, entry and follow-up steps' stated gas plus the weekly
+ * step's stated gas for the weeks that fall in month one, weekly
+ * minutes read off the weekly step, snapshots from the hold length.
+ * The position capital is stated separately because it stays in the
+ * protocol; it is not spent. Nothing here is hand-written per
+ * protocol, and no figure comes from a second gas table.
  */
-function totalsStep(p: SnapshotProtocol, chain: string, capital: number, hold: number, weekly: FarmStep): FarmStep {
-  const gas = chainGasUsd(chain);
+function totalsStep(p: SnapshotProtocol, chain: string, capital: number, hold: number, weekly: FarmStep, entry: FarmStep, followUp: FarmStep): FarmStep {
   const weeks = Math.ceil(hold / 7);
-  const weeklyGas = weekly.cost.startsWith('no gas') ? 0 : gas.perTx;
-  const firstMonth = gas.setup + (capital >= 200 ? 8 : 5) + 3 + weeklyGas * Math.min(4, weeks);
+  const firstMonth =
+    gasDollars(chainGas(chain).setup) +
+    gasDollars(entry.cost) +
+    gasDollars(followUp.cost) +
+    gasDollars(weekly.cost) * Math.min(4, weeks);
   const money = firstMonth < 10 ? `$${firstMonth.toFixed(2)}` : `$${Math.round(firstMonth)}`;
   const minutes = Number((weekly.time.match(/\d+/) ?? ['10'])[0]);
   return {
@@ -737,23 +748,25 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
   const weekly = weeklyActionFor(p, chain);
+  const entry: FarmStep = {
+    text: actionFor(p, capital, chain),
+    cost: `$${capital} of capital and about $${capital >= 200 ? 8 : 5} of gas`,
+    time: '20 minutes to set up',
+  };
+  const followUp: FarmStep = {
+    text: secondActionFor(p, chain),
+    cost: 'about $3 of gas',
+    time: '15 minutes',
+  };
   return [
     walletStep(p, chain, capital),
-    {
-      text: actionFor(p, capital, chain),
-      cost: `$${capital} of capital and about $${capital >= 200 ? 8 : 5} of gas`,
-      time: '20 minutes to set up',
-    },
-    {
-      text: secondActionFor(p, chain),
-      cost: 'about $3 of gas',
-      time: '15 minutes',
-    },
+    entry,
+    followUp,
     weekly,
     holdStep(p, age, hold, capital),
     exitStep(p, chain),
     logStep(p),
-    totalsStep(p, chain, capital, hold, weekly),
+    totalsStep(p, chain, capital, hold, weekly, entry, followUp),
   ];
 }
 
