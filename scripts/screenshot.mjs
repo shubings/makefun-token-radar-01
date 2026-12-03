@@ -108,6 +108,16 @@ async function showTop(page) {
   await page.waitForSelector('tbody tr', { timeout: 15000 });
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(400);
+  const rowsVisible = await page.evaluate(() => {
+    const rows = document.querySelectorAll('tbody tr');
+    let n = 0;
+    for (const r of rows) {
+      const b = r.getBoundingClientRect();
+      if (b.bottom <= window.innerHeight && b.top >= 0) n++;
+    }
+    return n;
+  });
+  if (rowsVisible < 3) throw new Error(`board shot: only ${rowsVisible} board rows inside the viewport, want at least 3`);
 }
 
 const server = await serve(root);
@@ -122,12 +132,15 @@ try {
   // address bar without re-reading it. The detail shot uses a taller
   // viewport (1440x1350, still inside the gate's long-side cap) so
   // the drawer's eight farm steps fit in one frame.
-  async function shoot(url, prepare, height = 900) {
-    const page = await browser.newPage({ viewport: { width: 1440, height } });
+  async function shoot(url, prepare, height = 900, scale = 1) {
+    const page = await browser.newPage({ viewport: { width: 1440, height }, deviceScaleFactor: scale });
     try {
       await page.goto(url, { waitUntil: 'networkidle' });
       await prepare(page);
-      return await page.screenshot();
+      // scale:'css' keeps the output at CSS pixels: a 2x context renders
+      // text supersampled, then the browser downscales it, so small type
+      // stays crisp after palette compression.
+      return await page.screenshot(scale > 1 ? { scale: 'css' } : {});
     } finally {
       await page.close();
     }

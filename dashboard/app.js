@@ -412,8 +412,7 @@
       '<div class="factor"><span>Risk, top row</span><div class="track"><i style="width:' + Math.round(top.risk_multiplier * 100) + '%"></i></div><b>' + top.risk_multiplier.toFixed(2) + 'x</b></div>' +
       '</div>' +
       '<p style="margin-top:12px">Top row, ' + esc(top.name) + ': ' + usd(b.base) + ' base &times; ' + top.growth_multiplier.toFixed(2) + ' growth &times; ' + top.maturity_multiplier.toFixed(2) + ' maturity = ' + usd(pre) + ', less a ' + riskCut + '% risk haircut = <b>' + usd(top.implied_value_usd) + '</b>. The bar shows base ' + baseShare + '%, growth +' + growthShare + '%, seasoning +' + seasonShare + '%.</p>' +
-      '</div><div><h3>Reference table: every category</h3><p>Raw median mcap/TVL of the category&rsquo;s live comps, how many comps stand behind it, and the shrunk multiple the model uses. Thin categories are pulled toward the overall median of ' + DATA.reference_overall.toFixed(2) + 'x; categories with no traded comps use that overall value.</p>' +
-      '<p class="ref-cap">Reference multiples by category: live-comp count, raw median mcap/TVL, shrunk value used. Highest multiples first, left column then right.</p>' + refRows +
+      '</div><div><h3>Reference table: every category</h3><p>Live-comp count, raw median mcap/TVL, and the shrunk multiple the model uses. Thin categories are pulled toward the overall median of ' + DATA.reference_overall.toFixed(2) + 'x; categories with no traded comps use that overall value. Highest multiples first, left column then right.</p>' + refRows +
       '<p class="ref-note">A category at the top of the board is there because its traded comps price high against TVL, not because any name was picked by hand.' + curatorNote + '</p>' +
       '</div></div></section>';
   }
